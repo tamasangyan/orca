@@ -14,6 +14,7 @@ import { useMobileDictation } from './recording/use-mobile-dictation'
 import type { UseMobileDictationResult } from './recording/mobile-dictation-session-state'
 import { useRouteHandoff } from '../navigation/route-handoff'
 import { triggerEdgeBump, triggerError } from '../platform/haptics/haptics'
+import { stopReadAloud } from '../platform/speech/read-aloud'
 import { useClipboardWriter } from '../platform/clipboard/clipboard'
 import { dictationFailureMessage, isDictationSetupRequiredError } from './mobile-dictation-setup'
 import { useMobileDictationHaptics } from './use-mobile-dictation-haptics'
@@ -246,6 +247,8 @@ export function MobileDictationHostProvider({ children }: { children: ReactNode 
 
   const start = useCallback(
     async (next: MobileDictationOwner) => {
+      // Talking over a reply would feed its own voice back into the microphone.
+      stopReadAloud()
       // On the press, the same frame as the mic: recording begins (a refusal buzzes again as an error).
       triggerEdgeBump()
       ownerRef.current = next

@@ -7,11 +7,16 @@ struct SessionDetailView: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.isLuminanceReduced) private var dimmed
   @Environment(\.watchThreadVisibility) private var threadVisibility
+  @StateObject private var speech = WatchSpeechReader()
+  @AppStorage(WatchSpeechSettings.autoReadKey) private var autoRead = true
+  @State private var speechTracker = WatchAutoReadTracker()
+  @State private var skipNextAutoRead = false
   @State private var thread = WatchThread()
   @State private var historyError = false
   @State private var reading = false
   @State private var bottomVisible = true
   @State private var showingReply = false
+  @State private var focusReplyField = false
   @State private var confirmingStop = false
   @State private var scrollToLatest = 0
   @State private var newestSeen = false
@@ -24,39 +29,67 @@ struct SessionDetailView: View {
 
   var body: some View {
     if let session = model.session(sessionKey) {
-      transcript(session)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-          threadControls(session)
-        }
-        .ignoresSafeArea(.container, edges: .bottom)
-        .sheet(isPresented: $model.showingPrompt) {
-          PromptSheet(model: model, sessionKey: session.key)
-        }
-        .sheet(isPresented: $showingReply) {
-          ReplyView(model: model, sessionKey: session.key, knownMessages: thread.messages)
-        }
-        .alert("Stop the agent?", isPresented: $confirmingStop) {
-          Button("Stop", role: .destructive) { model.controlAgent(session: session, resume: false) }
-          Button("Cancel", role: .cancel) {}
-        }
-        .task(id: scenePhase == .background || dimmed) {
-          guard scenePhase != .background else { return }
-          await load()
-          guard !dimmed else { return }
-          while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(5))
-            if !Task.isCancelled { await load() }
+      VStack(spacing: 0) {
+        voiceBar(session)
+        transcript(session)
+          .safeAreaInset(edge: .bottom, spacing: 0) {
+            threadControls(session)
           }
+          .ignoresSafeArea(.container, edges: .bottom)
+      }
+      .sheet(isPresented: $model.showingPrompt) {
+        PromptSheet(model: model, sessionKey: session.key)
+      }
+      .sheet(isPresented: $showingReply) {
+        ReplyView(
+          model: model,
+          sessionKey: session.key,
+          knownMessages: thread.messages,
+          focusField: focusReplyField
+        )
+      }
+      .alert("Stop the agent?", isPresented: $confirmingStop) {
+        Button("Stop", role: .destructive) { model.controlAgent(session: session, resume: false) }
+        Button("Cancel", role: .cancel) {}
+      }
+      .task(id: scenePhase == .background || dimmed) {
+        guard scenePhase != .background else { return }
+        await load()
+        guard !dimmed else { return }
+        while !Task.isCancelled {
+          try? await Task.sleep(for: .seconds(5))
+          if !Task.isCancelled { await load() }
         }
-        .onChange(of: replies) { _, next in
-          if next.last?.state == .sending { scrollToLatest += 1 }
-          if next.last?.state == .sent { Task { await load() } }
+      }
+      .onChange(of: replies) { _, next in
+        if next.last?.state == .sending { scrollToLatest += 1 }
+        if next.last?.state == .sent { Task { await load() } }
+      }
+      .onChange(of: model.suggestedReplies[session.key]) { _, next in
+        if next?.state == .undoable { scrollToLatest += 1 }
+      }
+      .onChange(of: scenePhase) { _, next in
+        if next != .active { speech.stop() }
+        // Polling pauses in the background; the first page back is history, not a live reply.
+        if next == .background { skipNextAutoRead = true }
+      }
+      .onChange(of: dimmed) { _, next in
+        if next {
+          speech.stop()
+          skipNextAutoRead = true
         }
-        .onChange(of: model.suggestedReplies[session.key]) { _, next in
-          if next?.state == .undoable { scrollToLatest += 1 }
-        }
-        .onAppear { threadVisibility?(true) }
-        .onDisappear { threadVisibility?(false) }
+      }
+      .onChange(of: showingReply) { _, next in
+        if next { speech.stop() }
+      }
+      .onChange(of: model.showingPrompt) { _, next in
+        if next { speech.stop() }
+      }
+      .onAppear { threadVisibility?(true) }
+      .onDisappear {
+        threadVisibility?(false)
+        speech.stop()
+      }
     } else {
       Text(WatchDetailCopy.missingSession(model.replyOutcome(for: sessionKey)))
         .font(.headline)
@@ -64,10 +97,104 @@ struct SessionDetailView: View {
     }
   }
 
+  private func voiceBar(_ session: WatchSession) -> some View {
+    VStack(spacing: 2) {
+      HStack(spacing: 6) {
+        if session.canSend {
+          Button {
+            speech.stop()
+            focusReplyField = true
+            showingReply = true
+          } label: {
+            Label(WatchSpeechCopy.talk, systemImage: "mic.fill")
+              .lineLimit(1)
+              .minimumScaleFactor(0.8)
+              .frame(maxWidth: .infinity, minHeight: 44)
+          }
+          .buttonStyle(OrcaWideButtonStyle(fill: palette.primary, ink: palette.primaryForeground))
+          .accessibilityLabel(WatchSpeechCopy.talk)
+          .accessibilityHint(WatchSpeechCopy.talkHint)
+          .disabled(model.busy)
+        }
+        Button {
+          toggleListen(session)
+        } label: {
+          Image(systemName: speech.isSpeaking ? "stop.fill" : "play.fill")
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(speech.isSpeaking ? WatchSpeechCopy.stop : WatchSpeechCopy.listen)
+        .accessibilityHint(WatchSpeechCopy.listenHint)
+        .foregroundStyle(speech.isSpeaking ? palette.destructive : palette.foreground)
+        .background(palette.muted, in: Circle())
+        .disabled(!speech.isAvailable)
+        Button {
+          autoRead.toggle()
+          if !autoRead { speech.stop() }
+        } label: {
+          Image(systemName: autoRead ? "speaker.wave.2.fill" : "speaker.slash.fill")
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(WatchSpeechCopy.autoRead)
+        .accessibilityValue(autoRead ? "On" : "Off")
+        .accessibilityHint(WatchSpeechCopy.autoReadHint)
+        .foregroundStyle(autoRead ? palette.primaryForeground : palette.mutedForeground)
+        .background(autoRead ? palette.primary : palette.muted, in: Circle())
+      }
+      if !speech.isAvailable {
+        Text(WatchSpeechCopy.unavailable)
+          .font(.caption2)
+          .foregroundStyle(palette.mutedForeground)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+    .font(.body.weight(.semibold))
+    .padding(.horizontal, 4)
+    .padding(.top, 2)
+    .padding(.bottom, 6)
+    .background(palette.background)
+    .opacity(dimmed ? 0.68 : 1)
+  }
+
+  private var shouldAutoRead: Bool {
+    autoRead && scenePhase == .active && !dimmed && !showingReply && !model.showingPrompt
+  }
+
+  private func toggleListen(_ session: WatchSession) {
+    if speech.isSpeaking {
+      speech.stop()
+      return
+    }
+    guard speech.isAvailable else { return }
+    if let item = WatchSpeech.latestAnswer(in: thread.messages, fallback: session.latest) {
+      speech.speak(item)
+    }
+  }
+
+  private func autoReadIfNeeded(sessionKey: String) {
+    guard thread.loaded else { return }
+    let live = scenePhase == .active && !dimmed
+    let allowSpeech = live && shouldAutoRead && !skipNextAutoRead
+    let item = speechTracker.observe(
+      sessionKey: sessionKey,
+      messages: thread.messages,
+      autoRead: allowSpeech
+    )
+    if live { skipNextAutoRead = false }
+    guard allowSpeech, let item else { return }
+    speech.speak(item)
+  }
+
   private func threadControls(_ session: WatchSession) -> some View {
     HStack(spacing: 8) {
       if session.canSend {
-        Button { showingReply = true } label: {
+        Button {
+          focusReplyField = false
+          showingReply = true
+        } label: {
           Label("Reply", systemImage: "arrowshape.turn.up.left")
             .labelStyle(.iconOnly)
             .frame(width: 44, height: 44)
@@ -179,6 +306,7 @@ struct SessionDetailView: View {
           }
           if let prompt = model.prompt(for: session) {
             Button(prompt.kind == "permission" ? "Permission details" : "View question") {
+              speech.stop()
               model.showingPrompt = true
             }
             .disabled(model.busy)
@@ -224,6 +352,7 @@ struct SessionDetailView: View {
     let previous = thread
     thread.apply(page, older: before != nil)
     model.reconcileReplies(sessionKey: sessionKey, with: thread.messages)
+    autoReadIfNeeded(sessionKey: sessionKey)
     if page.reset == true || previous.generation != thread.generation || !previous.loaded ||
         (before == nil && previous.messages != thread.messages && wasAtBottom) {
       scrollToLatest += 1

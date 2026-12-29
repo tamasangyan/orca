@@ -9,7 +9,7 @@ import { MobileNativeChatVisualContext } from '../session/native-chat/visual/mob
 import { MobileNativeChatItemSourceContext } from '../session/native-chat/transcript/projection/mobile-native-chat-item-read'
 import { useMobileNativeChatMessageDetail } from '../session/native-chat/transcript/projection/use-mobile-native-chat-message-detail'
 import { MobileNativeChatRowOverlaysHost } from '../session/native-chat/transcript/message-actions/MobileNativeChatRowOverlaysHost'
-import { Reply, Square } from 'lucide-react-native'
+import { Reply, Square, Volume2 } from 'lucide-react-native'
 import { foldMobileNativeChatMessages } from '../session/native-chat/transcript/projection/mobile-native-chat-render-data'
 import {
   readBotGroupDisplayTurn,
@@ -62,6 +62,12 @@ import {
   useMobileBotGroupTurnRows
 } from './use-mobile-bot-group-turn-rows'
 import { useThemedStyles } from '../theme/themed-styles'
+import { mobileNativeChatDisplayCopyText } from '../session/native-chat/transcript/messages/mobile-native-chat-display-copy'
+import {
+  isReadAloudAvailable,
+  toggleReplyReadAloud,
+  useSpeakingReplyId
+} from '../platform/speech/read-aloud'
 
 const transcript = createStructuredQuestionProjection(projectStructuredAgentStartItem)
 
@@ -229,6 +235,18 @@ const MobileBotGroupTurnBody = memo(function MobileBotGroupTurnBody({
     shownCount: shown.length,
     t
   })
+  // The last reply a bot wrote in this turn is the one its speaker button reads aloud.
+  const lastReply = shown.findLast((message) => message.role === 'assistant')
+  const lastReplyText = lastReply
+    ? mobileNativeChatDisplayCopyText(
+        lastReply,
+        t('bots.chat.nothingToReport', 'Nothing to report')
+      )
+    : ''
+  const speakingReplyId = useSpeakingReplyId()
+  const canReadAloud =
+    isReadAloudAvailable() && lastReply !== undefined && lastReplyText.trim().length > 0
+  const readingThisTurn = canReadAloud && speakingReplyId === lastReply?.id
   const canExpand =
     fold.foldableTurnKeys.has(turn.operationId) ||
     ((header.hasSavedStatus || turn.revoked) && Boolean(groupId) && turn.frozenItems === undefined)
@@ -353,6 +371,31 @@ const MobileBotGroupTurnBody = memo(function MobileBotGroupTurnBody({
                     }
                     fontScale={fontScale}
                   />
+                  {canReadAloud && lastReply ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        readingThisTurn
+                          ? t('chat.message.stopReading', 'Stop reading')
+                          : t('chat.message.readAloud', 'Read aloud')
+                      }
+                      accessibilityState={{ selected: readingThisTurn }}
+                      hitSlop={10}
+                      onPress={() => toggleReplyReadAloud(lastReply.id, lastReplyText)}
+                      style={({ pressed }) => [styles.metaButton, pressed && styles.metaPressed]}
+                    >
+                      {readingThisTurn ? (
+                        <Square
+                          size={11}
+                          color={colors.accentBlue}
+                          fill={colors.accentBlue}
+                          strokeWidth={2.4}
+                        />
+                      ) : (
+                        <Volume2 size={14} color={colors.textMuted} />
+                      )}
+                    </Pressable>
+                  ) : null}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('bots.groups.replyToValue', 'Reply to {{value0}}', {

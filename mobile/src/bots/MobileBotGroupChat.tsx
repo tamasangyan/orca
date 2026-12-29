@@ -30,6 +30,7 @@ import {
   parseGroupRouteExecutionHost
 } from './bot-group-room-host'
 import { hostBotsKey } from './core/host-bots-read'
+import { stopReadAloud } from '../platform/speech/read-aloud'
 
 export function MobileBotGroupChat() {
   const styles = useThemedStyles(groupStylesSheet)
@@ -37,7 +38,10 @@ export function MobileBotGroupChat() {
   useFocusEffect(
     useCallback(() => {
       setFocused(true)
-      return () => setFocused(false)
+      return () => {
+        setFocused(false)
+        stopReadAloud()
+      }
     }, [])
   )
   const t = useMobileTranslation()

@@ -23,8 +23,10 @@ import {
   MessageSquarePlus,
   Pencil,
   Quote,
+  Square,
   TextSelect,
   Trash2,
+  Volume2,
   X
 } from 'lucide-react-native'
 import type { NativeChatMessage } from '../../../../../../src/shared/native-chat/native-chat-types'
@@ -58,6 +60,11 @@ import { sayMobileNativeChatRewind } from '../../history/mobile-native-chat-rewi
 import { useMobileMessageTime } from '../messages/use-mobile-message-time'
 import { MobileNativeChatRewindContext } from './mobile-native-chat-rewind-context'
 import { MobileNativeChatRowOverlaysContext } from './mobile-native-chat-row-overlays'
+import {
+  isReadAloudAvailable,
+  toggleReplyReadAloud,
+  useSpeakingReplyId
+} from '../../../../platform/speech/read-aloud'
 import { subscribeToNothing } from '../../../../../../src/shared/collections/subscribe-to-nothing'
 
 type Props = {
@@ -172,6 +179,19 @@ export function MobileNativeChatMessageActionsSheet({
     disabled: text.length === 0,
     onPress: () => copyText(text)
   }
+  const speakingId = useSpeakingReplyId()
+  const readAloudAction: ActionSheetAction | null =
+    message.role === 'assistant' && text.trim().length > 0 && isReadAloudAvailable()
+      ? {
+          id: 'readAloud',
+          label:
+            speakingId === message.id
+              ? t('chat.message.stopReading', 'Stop reading')
+              : t('chat.message.readAloud', 'Read aloud'),
+          icon: speakingId === message.id ? Square : Volume2,
+          onPress: () => toggleReplyReadAloud(message.id, text)
+        }
+      : null
   const selectTextAction: ActionSheetAction = {
     id: 'selectText',
     label: t('chat.messageActionsSheet.selectText', 'Select text'),
@@ -241,6 +261,7 @@ export function MobileNativeChatMessageActionsSheet({
             isOwnUserMessage
               ? ownMessageActions
               : [
+                  ...(readAloudAction ? [readAloudAction] : []),
                   copyAction,
                   ...(quoteListed
                     ? [

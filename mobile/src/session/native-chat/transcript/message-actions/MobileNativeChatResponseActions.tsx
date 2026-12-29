@@ -12,9 +12,12 @@ import {
 import { pressedStyle } from '../../../../theme/mobile-theme'
 import { useMobileColors } from '../../../../theme/use-mobile-color-scheme'
 import { useMobileTranslation } from '../../../../i18n/use-mobile-translation'
+import { isReadAloudAvailable } from '../../../../platform/speech/read-aloud'
+import { readAloudText } from '../../../../platform/speech/read-aloud-text'
 import { MobileNativeChatRowOverlaysContext } from './mobile-native-chat-row-overlays'
+import { MobileNativeChatReadAloudButton } from './MobileNativeChatReadAloudButton'
 
-/** Copy, then ⋯ for the rest (time, select, fork), under an agent's reply. */
+/** Read aloud, Copy, then ⋯ for the rest (time, select, fork), under an agent's reply. */
 export function MobileNativeChatResponseActions({
   message,
   copyText
@@ -25,20 +28,26 @@ export function MobileNativeChatResponseActions({
   const colors = useMobileColors()
   const t = useMobileTranslation()
   const { openActions } = useContext(MobileNativeChatRowOverlaysContext)
+  const canRead =
+    isReadAloudAvailable() && message.role === 'assistant' && readAloudText(copyText).length > 0
   return (
     <>
+      {canRead ? (
+        <MobileNativeChatReadAloudButton messageId={message.id} text={copyText} first />
+      ) : null}
       {copyText.length > 0 ? (
         <MobileSourceCopyButton
           key={message.id}
           text={copyText}
           chatAction
+          chatActionFirst={!canRead}
           accessibilityLabel={t('chat.message.copyMessage', 'Copy message')}
         />
       ) : null}
       <Pressable
         style={({ pressed }) => [
           chatActionButton,
-          copyText.length === 0 && chatActionStart,
+          !canRead && copyText.length === 0 && chatActionStart,
           chatActionEnd,
           pressed && pressedStyle
         ]}

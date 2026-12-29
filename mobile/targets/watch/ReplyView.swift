@@ -4,8 +4,10 @@ struct ReplyView: View {
   @ObservedObject var model: WatchSessionModel
   var sessionKey: String?
   var knownMessages: [WatchThreadMessage] = []
+  var focusField = false
   @Environment(\.dismiss) private var dismiss
   @Environment(\.orcaPalette) private var palette
+  @FocusState private var replyFocused: Bool
 
   var body: some View {
     if let session = model.session(sessionKey) {
@@ -16,7 +18,13 @@ struct ReplyView: View {
           TextField(text: draft) {
             Label("Text or dictation", systemImage: "mic")
           }
+          .focused($replyFocused)
           .submitLabel(.done)
+          if focusField {
+            Text(WatchSpeechCopy.dictationHint)
+              .font(.caption2)
+              .foregroundStyle(palette.mutedForeground)
+          }
           Button {
             model.sendThreadDraft(session: session, knownMessages: knownMessages)
             dismiss()
@@ -45,6 +53,11 @@ struct ReplyView: View {
           }
         }
         .padding(.horizontal, 4)
+      }
+      .onAppear {
+        if focusField {
+          replyFocused = true
+        }
       }
     } else {
       Text("Conversation unavailable").font(.headline)

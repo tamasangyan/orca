@@ -11,6 +11,7 @@ import {
 import { useFocusEffect, useNavigation } from 'expo-router'
 import { useMobileSessionDictationSetup } from './use-mobile-session-dictation-setup'
 import { triggerError } from '../platform/haptics/haptics'
+import { stopReadAloud } from '../platform/speech/read-aloud'
 import { useClipboardWriter } from '../platform/clipboard/clipboard'
 import {
   useMobileDictationDestination,
@@ -218,6 +219,8 @@ export function useMobileScreenDictation(
   const previews = useMobileDictationPreviews(destination, dictation, activeHandle)
 
   const startDictation = useCallback(() => {
+    // Talking over a reply would feed its own voice back into the microphone.
+    stopReadAloud()
     if (busyElsewhere) {
       // One dictation per phone: the pill for the other one is on screen.
       triggerError()

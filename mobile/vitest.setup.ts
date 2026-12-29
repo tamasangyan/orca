@@ -16,5 +16,7 @@ vi.mock('react-native-svg', () => ({
 
 // The reserved-regions module is iOS-only native code; tests run as a platform without it.
 vi.mock('./modules/orca-reserved-regions/src', () => ({ OrcaReservedRegions: null }))
+// Read-aloud is iOS-only native speech; tests run without a speech synthesizer.
+vi.mock('./modules/orca-read-aloud/src', () => ({ OrcaReadAloud: null }))
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
