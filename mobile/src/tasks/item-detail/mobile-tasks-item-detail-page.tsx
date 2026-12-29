@@ -262,12 +262,12 @@ function PageError(props: { model: ConnectionPresentationModel; item: Actionable
   const { model, item } = props
   const legacyStyles = useThemedStyles(legacyStylesSheet)
   const t = useMobileTranslation()
-  const error = model.itemErrors
-    ? (model.itemErrors.get(taskItemIdentity(item))?.message ?? model.streamNotice)
-    : model.error
+  const key = taskItemIdentity(item)
+  const failure = model.itemFailures.find((candidate) => candidate.key === key)
+  const error = failure ? failure.text : model.error
   return isTasksGitHubUpdateRefusal(error) ? (
     <TasksGitHubUpdateNotice message={error} model={model} />
-  ) : error ? (
+  ) : failure || error ? (
     <View style={legacyStyles.errorBanner}>
       <Text style={legacyStyles.errorText}>{describeLoadError(error, t).message}</Text>
     </View>

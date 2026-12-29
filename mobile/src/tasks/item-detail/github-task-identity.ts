@@ -1,4 +1,5 @@
 import { useMobileTasksItemSelection } from './use-mobile-tasks-item-selection'
+import { withHostedItemState, type HostedItemState } from './mobile-tasks-item-mapping'
 import { useCallback, useLayoutEffect, useRef, type SetStateAction } from 'react'
 import type { ActionableTaskItem, TaskItem } from '../mobile-tasks-project-workspace-types'
 import type { DetailPayload, GitHubWorkItem } from '../mobile-tasks-provider-detail-types'
@@ -38,6 +39,7 @@ export function requireGitHubTaskTarget(source: GitHubWorkItem) {
 }
 
 export function useMobileTasksSelection(
+  hostId: string | undefined,
   client: RpcClient | null,
   readDetails: () => DetailPayload | null,
   // The shared file owner's retire/recover step, run from this listener for each real connection change.
@@ -49,9 +51,10 @@ export function useMobileTasksSelection(
     setActionItem: publishItem,
     hydrateActionItem: publishHydration
   } = useMobileTasksItemSelection()
-  const owner = useRef({ item: actionItem, visit: {}, client, revision: 0, live: true })
+  const owner = useRef({ item: actionItem, visit: {}, hostId, client, revision: 0, live: true })
   useLayoutEffect(() => {
     const current = owner.current
+    current.hostId = hostId
     if (current.client !== client) {
       current.revision += 1
       current.client = client
@@ -107,12 +110,30 @@ export function useMobileTasksSelection(
     },
     [publishHydration]
   )
-  // An item action's late result belongs to the list or its own item, never to another open item.
-  // Unlike claimPublication, a failed state change must not be swallowed after going back to the list.
-  const isOtherItemOpen = useCallback((item: ActionableTaskItem) => {
-    const open = owner.current.item
-    return open !== null && taskItemIdentity(open) !== taskItemIdentity(item)
-  }, [])
+  // For a state change's result. Unlike claimPublication it outlives a dropped line: the change happened, or failed, either way.
+  const claimItemResult = useCallback(
+    (item: ActionableTaskItem) => {
+      const current = owner.current
+      const { visit, hostId: selected } = current
+      // Not the client: a reconnect replaces it on the same host.
+      const isSameHost = () => current.live && current.hostId === selected
+      return {
+        isSameHost,
+        /** Closes the page the change was started from; the item opened again stays, in its new state. */
+        publishSuccess: (state: HostedItemState | null) => {
+          if (!isSameHost() || !current.item) {
+            return
+          }
+          if (current.visit === visit) {
+            setActionItem(null)
+          } else if (state && taskItemIdentity(current.item) === taskItemIdentity(item)) {
+            hydrateActionItem(withHostedItemState(current.item, state))
+          }
+        }
+      }
+    },
+    [hydrateActionItem, setActionItem]
+  )
   const claimPublication = useCallback(
     (item: TaskItem | null, accepted?: DetailPayload | null) => {
       const current = owner.current
@@ -144,6 +165,6 @@ export function useMobileTasksSelection(
     setActionItem,
     hydrateActionItem,
     claimPublication,
-    isOtherItemOpen
+    claimItemResult
   }
 }
